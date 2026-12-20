@@ -63,10 +63,146 @@ export function MethodPage() {
         </p>
       </section>
 
+      {/* Worked calculation */}
+      <section className="mt-14 pt-8 border-t border-rule-strong">
+        <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft">
+          03 / Worked calculation
+        </p>
+        <h2 className="mt-2 font-serif text-3xl font-semibold text-ink">
+          Trace the maths step by step
+        </h2>
+        <p className="mt-3 text-sm text-ink-muted leading-relaxed">
+          Below is one complete Forward Euler step at the start of the outbreak, followed
+          by the exact greedy fill order at peak demand. No black box — every number can
+          be checked with a pocket calculator.
+        </p>
+
+        {/* Step A: First Euler step */}
+        <div className="mt-6 border border-rule-strong bg-paper-warm p-5 sm:p-6">
+          <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 pb-3 border-b border-rule">
+            <h3 className="font-serif text-xl font-semibold text-ink">
+              A. First Forward Euler step (t = 0 &rarr; t = 0.1 day)
+            </h3>
+            <span className="font-mono text-xs text-ink-soft">
+              S₀ = 99,970 · E₀ = 20 · I₀ = 10 · R₀ = 0 · H₀ = 0
+            </span>
+          </div>
+
+          <div className="mt-4 grid grid-cols-1 md:grid-cols-2 gap-6 text-xs sm:text-sm font-mono text-ink leading-relaxed">
+            <div className="space-y-1.5">
+              <p className="text-[11px] uppercase tracking-wider text-ink-soft mb-2">
+                1. Compute daily flow rates
+              </p>
+              <p>inf &nbsp;= 0.30 &times; 99,970 &times; 10 / 100,000 = <strong>2.9991</strong>/day</p>
+              <p>prog = (1 / 5.2) &times; 20 = <strong>3.8462</strong>/day</p>
+              <p>rec &nbsp;= (1 / 7) &times; 10 = <strong>1.4286</strong>/day</p>
+              <p>dis &nbsp;= 0 / 8 = <strong>0.0000</strong>/day</p>
+            </div>
+
+            <div className="space-y-1.5 md:border-l md:border-rule md:pl-6">
+              <p className="text-[11px] uppercase tracking-wider text-ink-soft mb-2">
+                2. Update each compartment (dt = 0.1)
+              </p>
+              <p>S(0.1) = 99,970 &minus; 2.9991 &times; 0.1 = <strong>99,969.7001</strong></p>
+              <p>E(0.1) = 20 + (2.9991 &minus; 3.8462) &times; 0.1 = <strong>19.9153</strong></p>
+              <p>I(0.1) = 10 + (3.8462 &minus; 1.4286) &times; 0.1 = <strong>10.2418</strong></p>
+              <p>R(0.1) = 0 + 1.4286 &times; 0.1 = <strong>0.1429</strong></p>
+              <p className="text-signal">
+                H(0.1) = 0 + (0.04 &times; 3.8462 &minus; 0) &times; 0.1 = <strong>0.0154</strong>
+              </p>
+            </div>
+          </div>
+
+          <p className="mt-4 pt-3 border-t border-rule font-mono text-xs text-safe">
+            Conservation check: 99,969.7001 + 19.9153 + 10.2418 + 0.1429 = 100,000.0000
+          </p>
+        </div>
+
+        {/* Step B: Greedy knapsack fill order */}
+        <div className="mt-6">
+          <h3 className="font-serif text-xl font-semibold text-ink mb-2">
+            B. Greedy fill order at peak demand (438.7 beds, budget B = 328)
+          </h3>
+          <p className="text-sm text-ink-muted mb-4">
+            Zones are sorted by priority weight (highest first). Each zone receives{" "}
+            <code className="font-mono text-xs bg-paper-warm px-1 py-0.5">min(demand, remaining)</code>{" "}
+            until the 328-bed budget reaches zero.
+          </p>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm tabular-nums border-collapse">
+              <thead>
+                <tr className="border-b-2 border-ink text-left">
+                  <th className="py-2 pr-3 font-mono text-[11px] uppercase tracking-wider text-ink-soft">Order</th>
+                  <th className="py-2 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft">Zone</th>
+                  <th className="py-2 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Weight</th>
+                  <th className="py-2 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Demand (D)</th>
+                  <th className="py-2 px-2 font-mono text-[11px] uppercase tracking-wider text-safe text-right">Given (x)</th>
+                  <th className="py-2 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Unmet</th>
+                  <th className="py-2 pl-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Budget left</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-rule font-mono text-xs sm:text-sm">
+                <tr>
+                  <td className="py-2.5 pr-3 text-ink-soft">1</td>
+                  <td className="py-2.5 px-2 font-sans font-medium text-ink">ICU (22%)</td>
+                  <td className="py-2.5 px-2 text-right">4</td>
+                  <td className="py-2.5 px-2 text-right">96.5</td>
+                  <td className="py-2.5 px-2 text-right font-semibold text-safe">96.5</td>
+                  <td className="py-2.5 px-2 text-right text-ink-soft">0.0</td>
+                  <td className="py-2.5 pl-2 text-right">231.5</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-ink-soft">2</td>
+                  <td className="py-2.5 px-2 font-sans font-medium text-ink">High-dependency (22%)</td>
+                  <td className="py-2.5 px-2 text-right">3</td>
+                  <td className="py-2.5 px-2 text-right">96.5</td>
+                  <td className="py-2.5 px-2 text-right font-semibold text-safe">96.5</td>
+                  <td className="py-2.5 px-2 text-right text-ink-soft">0.0</td>
+                  <td className="py-2.5 pl-2 text-right">135.0</td>
+                </tr>
+                <tr>
+                  <td className="py-2.5 pr-3 text-ink-soft">3</td>
+                  <td className="py-2.5 px-2 font-sans font-medium text-ink">Isolation (18%)</td>
+                  <td className="py-2.5 px-2 text-right">2</td>
+                  <td className="py-2.5 px-2 text-right">79.0</td>
+                  <td className="py-2.5 px-2 text-right font-semibold text-safe">79.0</td>
+                  <td className="py-2.5 px-2 text-right text-ink-soft">0.0</td>
+                  <td className="py-2.5 pl-2 text-right">56.0</td>
+                </tr>
+                <tr className="bg-signal-soft/50">
+                  <td className="py-2.5 pr-3 text-ink-soft">4</td>
+                  <td className="py-2.5 px-2 font-sans font-medium text-ink">General (38%)</td>
+                  <td className="py-2.5 px-2 text-right">1</td>
+                  <td className="py-2.5 px-2 text-right">166.7</td>
+                  <td className="py-2.5 px-2 text-right font-semibold text-ink">56.0</td>
+                  <td className="py-2.5 px-2 text-right font-semibold text-signal">110.7</td>
+                  <td className="py-2.5 pl-2 text-right">0.0</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p className="mt-3 text-xs text-ink-muted leading-relaxed">
+            Total weighted shortfall = (4 &times; 0) + (3 &times; 0) + (2 &times; 0) + (1 &times; 110.7) ={" "}
+            <strong className="font-mono text-ink">110.7 (~111)</strong>. Inspect the exact TypeScript implementation in{" "}
+            <a
+              href="https://github.com/Jaswant2007/SurgeWatch/blob/main/src/engine/seir.ts"
+              target="_blank"
+              rel="noreferrer"
+              className="text-ink underline underline-offset-4 decoration-rule-strong hover:decoration-signal font-mono"
+            >
+              src/engine/seir.ts
+            </a>
+            .
+          </p>
+        </div>
+      </section>
+
       {/* Validation checks */}
       <section className="mt-14 pt-8 border-t border-rule-strong">
         <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft">
-          03 / Validation checks
+          04 / Validation checks
         </p>
         <h2 className="mt-2 font-serif text-3xl font-semibold text-ink">
           Three independent proofs
@@ -106,7 +242,7 @@ export function MethodPage() {
       {/* Honest limits */}
       <section className="mt-14 pt-8 border-t border-rule-strong">
         <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft">
-          04 / Assumptions &amp; honest limits
+          05 / Assumptions &amp; honest limits
         </p>
         <ul className="mt-5 space-y-3 text-sm text-ink-muted leading-relaxed list-disc pl-5">
           <li>
@@ -133,7 +269,7 @@ export function MethodPage() {
       {/* References */}
       <section className="mt-14 pt-8 border-t border-rule-strong">
         <p className="font-mono text-xs uppercase tracking-[0.12em] text-ink-soft">
-          05 / References
+          06 / References
         </p>
         <ol className="mt-4 space-y-2.5 text-sm text-ink-muted list-decimal pl-5 leading-relaxed">
           <li>
