@@ -1,12 +1,22 @@
 import { useState } from "react";
 import type { SimResult } from "../../engine/seir";
 
+export interface OverlayCurve {
+  label: string;
+  data: number[];
+  color: string;
+  dashed?: boolean;
+}
+
 interface BedsChartProps {
   sim: SimResult;
   baseline?: SimResult;
   bedLimit: number;
   leadTime: number;
   showIntervention?: boolean;
+  overlayCurves?: OverlayCurve[];
+  selectedDay?: number | null;
+  onSelectDay?: (day: number) => void;
   compact?: boolean;
   animate?: boolean;
   ariaLabel?: string;
@@ -35,6 +45,9 @@ export function BedsChart({
   bedLimit,
   leadTime,
   showIntervention = false,
+  overlayCurves = [],
+  selectedDay = null,
+  onSelectDay,
   compact = false,
   animate = false,
   ariaLabel = "Hospital beds needed versus available limit over 300 days",
@@ -47,9 +60,14 @@ export function BedsChart({
   const plotW = W - pad.left - pad.right;
   const plotH = H - pad.top - pad.bottom;
 
+  const maxOverlay =
+    overlayCurves.length > 0
+      ? Math.max(...overlayCurves.flatMap((c) => c.data))
+      : 0;
   const maxData = Math.max(
     ...sim.H,
     ...(showIntervention && baseline ? baseline.H : [0]),
+    maxOverlay,
     bedLimit * 1.18,
     100
   );
@@ -110,6 +128,17 @@ export function BedsChart({
     setHoverDay(day);
   };
 
+  const handleClick = (e: React.MouseEvent<SVGSVGElement>) => {
+    if (compact || !onSelectDay) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const relX = ((e.clientX - rect.left) / rect.width) * W;
+    if (relX < pad.left || relX > W - pad.right) return;
+    const day = Math.max(0, Math.min(300, Math.round(((relX - pad.left) / plotW) * 300)));
+    onSelectDay(day);
+  };
+
+  const activeDay = hoverDay ?? selectedDay;
+
   const peakX = xOf(sim.peakHDay);
   const peakY = yOf(sim.peakH);
   const overStartDay = sim.overStart !== null ? Math.round(sim.overStart) : null;
@@ -120,11 +149,12 @@ export function BedsChart({
       <div className="relative">
         <svg
           viewBox={`0 0 ${W} ${H}`}
-          className="w-full h-auto block select-none"
+          className={`w-full h-auto block select-none ${onSelectDay && !compact ? "cursor-crosshair" : ""}`}
           role="img"
           aria-label={ariaLabel}
           onMouseMove={handleMove}
           onMouseLeave={() => setHoverDay(null)}
+          onClick={handleClick}
         >
           {/* Horizontal gridlines */}
           {yTicks.map((val) => {
@@ -216,7 +246,7 @@ export function BedsChart({
           )}
 
           {/* Optional no-action baseline */}
-          {showIntervention && baseline && (
+          {showIntervention && baseline && overlayCurves.length === 0 && (
             <path
               d={curvePath(baseline.H)}
               fill="none"
@@ -225,6 +255,19 @@ export function BedsChart({
               strokeDasharray="5 4"
             />
           )}
+
+          {/* Optional multi-scenario overlay curves */}
+          {overlayCurves.map((curve) => (
+            <path
+              key={curve.label}
+              d={curvePath(curve.data)}
+              fill="none"
+              stroke={curve.color}
+              strokeWidth="1.8"
+              strokeDasharray={curve.dashed ? "5 4" : undefined}
+              opacity="0.88"
+            />
+          ))}
 
           {/* Bed limit line */}
           <line
@@ -320,40 +363,44 @@ export function BedsChart({
             </text>
           )}
 
-          {/* Hover crosshair */}
-          {hoverDay !== null && (
+          {/* Active hover or scrubbed day crosshair */}
+          {activeDay !== null && (
             <g>
               <line
-                x1={xOf(hoverDay)}
+                x1={xOf(activeDay)}
                 y1={pad.top}
-                x2={xOf(hoverDay)}
+                x2={xOf(activeDay)}
                 y2={pad.top + plotH}
-                stroke="#14191D"
-                strokeWidth="1"
-                opacity="0.35"
+                stroke={hoverDay !== null ? "#14191D" : "#C83E2B"}
+                strokeWidth={hoverDay !== null ? "1" : "1.4"}
+                opacity={hoverDay !== null ? "0.35" : "0.75"}
               />
               <circle
-                cx={xOf(hoverDay)}
-                cy={yOf(sim.H[hoverDay])}
-                r="4"
-                fill="#14191D"
+                cx={xOf(activeDay)}
+                cy={yOf(sim.H[activeDay])}
+                r="4.2"
+                fill={sim.H[activeDay] > bedLimit ? "#C83E2B" : "#1D6B63"}
+                stroke="#F7F5F0"
+                strokeWidth="1.5"
               />
-              <g
-                transform={`translate(${
-                  xOf(hoverDay) > W * 0.66 ? xOf(hoverDay) - 134 : xOf(hoverDay) + 10
-                }, ${pad.top + 10})`}
-              >
-                <rect width="124" height="44" fill="#14191D" rx="2" />
-                <text x="9" y="17" fill="#F7F5F0" className="font-mono" fontSize="10.5" fontWeight="600">
-                  {`Day ${hoverDay}`}
-                </text>
-                <text x="9" y="34" fill="#E6E1D6" className="font-mono" fontSize="10.5">
-                  {`${Math.round(sim.H[hoverDay])} beds`}
-                  {sim.H[hoverDay] > bedLimit
-                    ? ` (+${Math.round(sim.H[hoverDay] - bedLimit)})`
-                    : ""}
-                </text>
-              </g>
+              {hoverDay !== null && (
+                <g
+                  transform={`translate(${
+                    xOf(hoverDay) > W * 0.66 ? xOf(hoverDay) - 134 : xOf(hoverDay) + 10
+                  }, ${pad.top + 10})`}
+                >
+                  <rect width="124" height="44" fill="#14191D" rx="2" />
+                  <text x="9" y="17" fill="#F7F5F0" className="font-mono" fontSize="10.5" fontWeight="600">
+                    {`Day ${hoverDay}`}
+                  </text>
+                  <text x="9" y="34" fill="#E6E1D6" className="font-mono" fontSize="10.5">
+                    {`${Math.round(sim.H[hoverDay])} beds`}
+                    {sim.H[hoverDay] > bedLimit
+                      ? ` (+${Math.round(sim.H[hoverDay] - bedLimit)})`
+                      : ""}
+                  </text>
+                </g>
+              )}
             </g>
           )}
         </svg>
@@ -368,11 +415,24 @@ export function BedsChart({
         <span className="inline-flex items-center gap-1.5">
           <span className="w-3 h-2.5 bg-signal/25 border border-signal/40 inline-block" /> Overload zone
         </span>
-        {showIntervention && (
+        {showIntervention && overlayCurves.length === 0 && (
           <span className="inline-flex items-center gap-1.5">
             <span className="w-3.5 border-t border-dashed border-[#7B8489] inline-block" /> No-action baseline
           </span>
         )}
+        {overlayCurves.map((c) => (
+          <span key={c.label} className="inline-flex items-center gap-1.5">
+            <span
+              className={`w-3.5 inline-block ${c.dashed ? "border-t border-dashed" : "h-0.5"}`}
+              style={
+                c.dashed
+                  ? { borderColor: c.color }
+                  : { backgroundColor: c.color }
+              }
+            />
+            {c.label}
+          </span>
+        ))}
       </figcaption>
     </figure>
   );

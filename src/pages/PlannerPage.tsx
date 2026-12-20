@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { BedsChart } from "../components/charts/BedsChart";
+import { BedsChart, type OverlayCurve } from "../components/charts/BedsChart";
 import { InfectionChart } from "../components/charts/InfectionChart";
 import { ShortfallBarChart } from "../components/charts/ShortfallBarChart";
 import {
   allocateBeds,
   DEFAULT_PARAMS,
   DEFAULT_ZONES,
+  finalSizeFromR0,
   runToCsv,
   SCENARIO_PRESETS,
+  simulateEuler,
   type SimParams,
   type ZoneConfig,
 } from "../engine/seir";
@@ -22,9 +24,9 @@ import { useSimulation } from "../hooks/useSimulation";
 type PlannerView = "officer" | "admin" | "analyst";
 
 const VIEWS: Array<{ id: PlannerView; label: string; hint: string }> = [
-  { id: "officer", label: "District Officer", hint: "Date to act & scenario buttons" },
-  { id: "admin", label: "Hospital Admin", hint: "Zones, weights & who gets what" },
-  { id: "analyst", label: "Analyst", hint: "All sliders, drift check & CSV" },
+  { id: "officer", label: "District Officer", hint: "Date to act, timeline & compare" },
+  { id: "admin", label: "Hospital Admin", hint: "Surge beds, zones & weights" },
+  { id: "analyst", label: "Analyst", hint: "All sliders, table, drift & CSV" },
 ];
 
 function SliderField({
@@ -86,11 +88,59 @@ export function PlannerPage() {
   );
   const [copied, setCopied] = useState(false);
 
+  // Interactive UI controls
+  const [compareAll, setCompareAll] = useState(false);
+  const [scrubDay, setScrubDay] = useState<number>(111);
+  const [playing, setPlaying] = useState(false);
+  const [surgeExtra, setSurgeExtra] = useState(0);
+  const [adminUsePeak, setAdminUsePeak] = useState(true);
+  const [showTable, setShowTable] = useState(false);
+  const [tableFilter, setTableFilter] = useState<"ten" | "overload">("ten");
+
   const { sim, baseline } = useSimulation(params);
+
+  // Optional comparison curves for District Officer view
+  const overlayCurves = useMemo<OverlayCurve[]>(() => {
+    if (!compareAll) return [];
+    const d40 = simulateEuler({ ...params, intDay: 40, intEff: 33 }, true);
+    const d80 = simulateEuler({ ...params, intDay: 80, intEff: 33 }, true);
+    const d100 = simulateEuler({ ...params, intDay: 100, intEff: 33 }, true);
+    return [
+      { label: "33% cut, d40", data: d40.H, color: "#1D6B63" },
+      { label: "33% cut, d80", data: d80.H, color: "#9B7A2F" },
+      { label: "33% cut, d100", data: d100.H, color: "#C83E2B", dashed: true },
+    ];
+  }, [compareAll, params]);
+
+  // Play / Pause timeline scrubber
+  useEffect(() => {
+    if (!playing) return;
+    const id = window.setInterval(() => {
+      setScrubDay((prev) => {
+        if (prev >= 300) {
+          setPlaying(false);
+          return 300;
+        }
+        return prev + 2;
+      });
+    }, 65);
+    return () => window.clearInterval(id);
+  }, [playing]);
+
+  const effectiveBeds = params.beds + surgeExtra;
+  const adminDemand = adminUsePeak
+    ? sim.peakH
+    : sim.H[Math.max(0, Math.min(300, Math.round(scrubDay)))];
   const alloc = useMemo(
-    () => allocateBeds(params.beds, sim.peakH, zones),
-    [params.beds, sim.peakH, zones]
+    () => allocateBeds(effectiveBeds, adminDemand, zones),
+    [effectiveBeds, adminDemand, zones]
   );
+
+  const totalSharePct = useMemo(
+    () => zones.reduce((sum, z) => sum + z.share * 100, 0),
+    [zones]
+  );
+  const theoreticalZ = useMemo(() => finalSizeFromR0(sim.r0), [sim.r0]);
 
   // Sync state to URL query so any scenario can be shared as a link
   useEffect(() => {
@@ -130,6 +180,16 @@ export function PlannerPage() {
   const resetAll = () => {
     setParams({ ...DEFAULT_PARAMS });
     setZones(DEFAULT_ZONES.map((z) => ({ ...z })));
+    setSurgeExtra(0);
+    setCompareAll(false);
+    setPlaying(false);
+    setScrubDay(111);
+  };
+
+  const normalizeShares = () => {
+    const sum = zones.reduce((s, z) => s + z.share, 0);
+    if (sum <= 0) return;
+    setZones((prev) => prev.map((z) => ({ ...z, share: z.share / sum })));
   };
 
   const handleCopyLink = async () => {
@@ -157,6 +217,35 @@ export function PlannerPage() {
   const buildDay = sim.buildByDay !== null ? Math.round(sim.buildByDay) : null;
   const overStart = sim.overStart !== null ? Math.round(sim.overStart) : null;
   const overEnd = sim.overEnd !== null ? Math.round(sim.overEnd) : null;
+
+  // Scrubber status for selected day
+  const safeDay = Math.max(0, Math.min(300, Math.round(scrubDay)));
+  const dayH = sim.H[safeDay];
+  const dayI = sim.I[safeDay];
+  const dayDiff = dayH - params.beds;
+  const dayStatus =
+    dayDiff > 0
+      ? { label: "Overloaded", cls: "text-signal bg-signal-soft border-signal" }
+      : buildDay !== null && safeDay >= buildDay && safeDay < (overStart ?? 999)
+      ? { label: "Build surge now", cls: "text-[#7F5F17] bg-[#FBF4E1] border-[#9B7A2F]" }
+      : overEnd !== null && safeDay > overEnd
+      ? { label: "Recovering", cls: "text-safe bg-safe-soft border-safe" }
+      : { label: "Within limit", cls: "text-safe bg-safe-soft border-safe" };
+
+  // Compartment table rows
+  const tableRows = useMemo(() => {
+    const indices: number[] = [];
+    for (let d = 0; d <= 300; d++) {
+      if (tableFilter === "overload") {
+        const minO = Math.max(0, (overStart ?? 95) - 5);
+        const maxO = Math.min(300, (overEnd ?? 128) + 5);
+        if (d >= minO && d <= maxO && d % 2 === 0) indices.push(d);
+      } else {
+        if (d % 10 === 0) indices.push(d);
+      }
+    }
+    return indices;
+  }, [tableFilter, overStart, overEnd]);
 
   return (
     <div className="max-w-6xl mx-auto px-5 sm:px-8 py-10 lg:py-14">
@@ -231,7 +320,7 @@ export function PlannerPage() {
         })}
       </div>
 
-      {/* Action warning banner — shared across all three views */}
+      {/* Action warning banner */}
       <section
         role="status"
         aria-live="polite"
@@ -267,35 +356,91 @@ export function PlannerPage() {
 
       {/* ==================== VIEW A: DISTRICT OFFICER ==================== */}
       {view === "officer" && (
-        <div className="mt-10 space-y-10">
-          {/* Scenario buttons */}
-          <div className="no-print">
-            <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-soft mb-3">
-              Compare a 33% transmission cut starting on:
-            </p>
-            <div className="flex flex-wrap gap-2.5">
-              {SCENARIO_PRESETS.map((p) => {
-                const active = activePresetId === p.id;
-                return (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => applyPreset(p.patch)}
-                    className={`px-4 py-2.5 text-sm font-medium border transition-colors ${
-                      active
-                        ? "bg-ink text-paper border-ink"
-                        : "bg-paper text-ink border-rule-strong hover:border-ink"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                );
-              })}
+        <div className="mt-10 space-y-9">
+          {/* Scenario buttons + Compare-all toggle */}
+          <div className="no-print flex flex-col md:flex-row md:items-end justify-between gap-5">
+            <div>
+              <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-soft mb-3">
+                Compare a 33% transmission cut starting on:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                {SCENARIO_PRESETS.map((p) => {
+                  const active = activePresetId === p.id;
+                  return (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => applyPreset(p.patch)}
+                      className={`px-4 py-2 text-sm font-medium border transition-colors ${
+                        active
+                          ? "bg-ink text-paper border-ink"
+                          : "bg-paper text-ink border-rule-strong hover:border-ink"
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  );
+                })}
+              </div>
             </div>
+
+            <label className="inline-flex items-center gap-2.5 text-sm text-ink cursor-pointer select-none border border-rule-strong px-3.5 py-2 bg-paper-warm">
+              <input
+                type="checkbox"
+                checked={compareAll}
+                onChange={(e) => setCompareAll(e.target.checked)}
+                className="accent-[#14191D] w-4 h-4"
+              />
+              <span>Overlay day 40 / 80 / 100 curves</span>
+            </label>
+          </div>
+
+          {/* Inline quick-tune strip */}
+          <div className="no-print grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 bg-paper-warm border-t border-b border-rule px-4 py-5">
+            <SliderField
+              id="off-beds"
+              label="Available beds"
+              valueLabel={`${params.beds}`}
+              min={100}
+              max={1000}
+              step={1}
+              value={params.beds}
+              onChange={(v) => updateParam("beds", v)}
+            />
+            <SliderField
+              id="off-lead"
+              label="Surge build time"
+              valueLabel={`${params.leadTime} d`}
+              min={1}
+              max={30}
+              step={1}
+              value={params.leadTime}
+              onChange={(v) => updateParam("leadTime", v)}
+            />
+            <SliderField
+              id="off-day"
+              label="Action start day"
+              valueLabel={params.intEff > 0 ? `Day ${params.intDay}` : "Off"}
+              min={0}
+              max={200}
+              step={5}
+              value={params.intDay}
+              onChange={(v) => updateParam("intDay", v)}
+            />
+            <SliderField
+              id="off-eff"
+              label="Transmission cut"
+              valueLabel={`${params.intEff}%`}
+              min={0}
+              max={70}
+              step={1}
+              value={params.intEff}
+              onChange={(v) => updateParam("intEff", v)}
+            />
           </div>
 
           {/* 3 decisive numbers */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 border-t border-b border-rule py-7 print-break-inside-avoid">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 border-b border-rule pb-7 print-break-inside-avoid">
             <div>
               <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-ink-soft">
                 Peak hospital beds
@@ -331,14 +476,14 @@ export function PlannerPage() {
             </div>
           </div>
 
-          {/* Primary beds chart */}
+          {/* Primary beds chart + click-to-scrub */}
           <div className="print-break-inside-avoid">
-            <div className="flex items-baseline justify-between gap-4 mb-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
               <h3 className="font-serif text-2xl font-semibold text-ink">
                 Hospital beds needed vs limit
               </h3>
               <span className="font-mono text-xs text-ink-soft">
-                R₀ = {sim.r0.toFixed(2)} · N = {params.N.toLocaleString()}
+                Click any day on the chart to inspect · R₀ = {sim.r0.toFixed(2)}
               </span>
             </div>
             <BedsChart
@@ -347,7 +492,74 @@ export function PlannerPage() {
               bedLimit={params.beds}
               leadTime={params.leadTime}
               showIntervention={params.intEff > 0}
+              overlayCurves={overlayCurves}
+              selectedDay={safeDay}
+              onSelectDay={(d) => {
+                setPlaying(false);
+                setScrubDay(d);
+              }}
             />
+          </div>
+
+          {/* Interactive Day-by-Day Timeline Scrubber */}
+          <div className="no-print border border-rule-strong bg-paper-warm p-5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (safeDay >= 300) setScrubDay(0);
+                    setPlaying((p) => !p);
+                  }}
+                  className="px-4 py-1.5 bg-ink text-paper text-xs font-mono uppercase tracking-wider hover:bg-signal transition-colors"
+                >
+                  {playing ? "Pause" : "Play wave"}
+                </button>
+                <span className="font-mono text-sm font-semibold tabular-nums text-ink">
+                  Day {safeDay} of 300
+                </span>
+                <span className={`font-mono text-[11px] uppercase tracking-wider font-semibold px-2 py-0.5 border ${dayStatus.cls}`}>
+                  {dayStatus.label}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap gap-x-6 gap-y-1 font-mono text-xs tabular-nums text-ink-muted">
+                <span>
+                  Infectious: <strong className="text-ink">{Math.round(dayI).toLocaleString()}</strong>
+                </span>
+                <span>
+                  Beds needed: <strong className="text-ink">{Math.round(dayH)}</strong>
+                </span>
+                <span>
+                  {dayDiff > 0 ? (
+                    <strong className="text-signal">+{Math.round(dayDiff)} over limit</strong>
+                  ) : (
+                    <strong className="text-safe">{Math.round(-dayDiff)} free</strong>
+                  )}
+                </span>
+              </div>
+            </div>
+
+            <input
+              type="range"
+              aria-label="Inspect outbreak day"
+              min={0}
+              max={300}
+              step={1}
+              value={safeDay}
+              onChange={(e) => {
+                setPlaying(false);
+                setScrubDay(Number(e.target.value));
+              }}
+              className="sw-range"
+            />
+            <div className="flex justify-between font-mono text-[10.5px] text-ink-soft mt-1.5">
+              <span>Day 0</span>
+              <span>Day 75</span>
+              <span>Day 150</span>
+              <span>Day 225</span>
+              <span>Day 300</span>
+            </div>
           </div>
         </div>
       )}
@@ -355,11 +567,11 @@ export function PlannerPage() {
       {/* ==================== VIEW B: HOSPITAL ADMIN ==================== */}
       {view === "admin" && (
         <div className="mt-10 space-y-10">
-          {/* Quick bed-budget strip */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-8 pb-8 border-b border-rule no-print">
+          {/* Interactive bed-budget & surge simulator */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pb-8 border-b border-rule no-print">
             <SliderField
               id="admin-beds"
-              label="Total available bed budget"
+              label="Base bed limit (B)"
               valueLabel={`${params.beds} beds`}
               min={100}
               max={1000}
@@ -368,25 +580,54 @@ export function PlannerPage() {
               onChange={(v) => updateParam("beds", v)}
             />
             <SliderField
-              id="admin-lead"
-              label="Surge build lead time"
-              valueLabel={`${params.leadTime} days`}
-              min={1}
-              max={30}
-              step={1}
-              value={params.leadTime}
-              onChange={(v) => updateParam("leadTime", v)}
+              id="admin-surge"
+              label="Add temporary surge beds"
+              valueLabel={`+${surgeExtra} beds (total ${effectiveBeds})`}
+              min={0}
+              max={200}
+              step={5}
+              value={surgeExtra}
+              onChange={setSurgeExtra}
             />
+            <div className="space-y-2">
+              <div className="flex items-baseline justify-between gap-2">
+                <span className="text-xs font-medium text-ink">Evaluate demand on:</span>
+                <button
+                  type="button"
+                  onClick={() => setAdminUsePeak((p) => !p)}
+                  className="font-mono text-[11px] underline underline-offset-2 text-signal"
+                >
+                  {adminUsePeak ? "Switch to custom day" : "Use peak day"}
+                </button>
+              </div>
+              {adminUsePeak ? (
+                <p className="font-mono text-xs text-ink-muted pt-1">
+                  Peak day {Math.round(sim.peakHDay)} ({sim.peakH.toFixed(1)} beds)
+                </p>
+              ) : (
+                <SliderField
+                  id="admin-day"
+                  label={`Day ${safeDay}`}
+                  valueLabel={`${sim.H[safeDay].toFixed(1)} beds`}
+                  min={0}
+                  max={300}
+                  step={1}
+                  value={safeDay}
+                  onChange={setScrubDay}
+                />
+              )}
+            </div>
           </div>
 
           {/* Bed type breakdown cards */}
           <div className="print-break-inside-avoid">
             <div className="flex flex-col sm:flex-row sm:items-baseline justify-between gap-2 mb-5">
               <h3 className="font-serif text-2xl font-semibold text-ink">
-                Who gets what at peak demand ({Math.round(sim.peakH)} beds)
+                Who gets what ({adminDemand.toFixed(1)} beds needed, {effectiveBeds} available)
               </h3>
               <span className="font-mono text-xs text-ink-soft">
-                Illustrative shares · weights editable below
+                {adminUsePeak ? `Peak day ${Math.round(sim.peakHDay)}` : `Day ${safeDay}`}
+                {surgeExtra > 0 ? ` · includes +${surgeExtra} surge` : ""}
               </span>
             </div>
 
@@ -423,7 +664,7 @@ export function PlannerPage() {
                       </p>
                       <div className="w-full h-1.5 bg-paper-warm mt-2">
                         <div
-                          className="h-full transition-all"
+                          className="h-full transition-all duration-200"
                           style={{
                             width: `${Math.min(100, coverage)}%`,
                             backgroundColor: unmet > 0.1 ? "#C83E2B" : "#1D6B63",
@@ -443,14 +684,38 @@ export function PlannerPage() {
           {/* Allocation table + shortfall comparison */}
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 border-t border-rule pt-8 print-break-inside-avoid">
             <div className="lg:col-span-8 overflow-x-auto">
-              <h4 className="font-serif text-xl font-semibold text-ink mb-4">
-                Editable zone priority table
-              </h4>
+              <div className="flex flex-wrap items-baseline justify-between gap-3 mb-4">
+                <h4 className="font-serif text-xl font-semibold text-ink">
+                  Editable zone shares &amp; priority weights
+                </h4>
+                <div className="no-print flex items-center gap-3 font-mono text-[11px]">
+                  <span className={Math.abs(totalSharePct - 100) < 0.2 ? "text-safe" : "text-signal font-semibold"}>
+                    Share sum: {totalSharePct.toFixed(0)}%
+                  </span>
+                  {Math.abs(totalSharePct - 100) >= 0.2 && (
+                    <button
+                      type="button"
+                      onClick={normalizeShares}
+                      className="underline underline-offset-2 text-ink hover:text-signal"
+                    >
+                      Normalize to 100%
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => setZones(DEFAULT_ZONES.map((z) => ({ ...z })))}
+                    className="underline underline-offset-2 text-ink-soft hover:text-ink"
+                  >
+                    Reset zones
+                  </button>
+                </div>
+              </div>
+
               <table className="w-full text-sm tabular-nums border-collapse">
                 <thead>
                   <tr className="border-b-2 border-ink text-left">
                     <th className="py-2.5 pr-3 font-mono text-[11px] uppercase tracking-wider text-ink-soft">Zone</th>
-                    <th className="py-2.5 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Share</th>
+                    <th className="py-2.5 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Share %</th>
                     <th className="py-2.5 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Weight</th>
                     <th className="py-2.5 px-2 font-mono text-[11px] uppercase tracking-wider text-ink-soft text-right">Demand</th>
                     <th className="py-2.5 px-2 font-mono text-[11px] uppercase tracking-wider text-safe text-right">Priority</th>
@@ -462,8 +727,24 @@ export function PlannerPage() {
                   {zones.map((z, idx) => (
                     <tr key={z.id}>
                       <td className="py-3 pr-3 font-medium text-ink">{z.name}</td>
-                      <td className="py-3 px-2 font-mono text-right text-ink-muted">
-                        {Math.round(z.share * 100)}%
+                      <td className="py-3 px-2 text-right">
+                        <input
+                          type="number"
+                          min={0}
+                          max={100}
+                          step={1}
+                          aria-label={`${z.name} demand share percent`}
+                          value={Math.round(z.share * 100)}
+                          onChange={(e) => {
+                            const pct = Math.max(0, Math.min(100, Number(e.target.value) || 0));
+                            setZones((prev) =>
+                              prev.map((item, i) =>
+                                i === idx ? { ...item, share: pct / 100 } : item
+                              )
+                            );
+                          }}
+                          className="w-14 px-2 py-1 border border-rule-strong bg-paper font-mono text-xs text-right text-ink"
+                        />
                       </td>
                       <td className="py-3 px-2 text-right">
                         <input
@@ -481,7 +762,7 @@ export function PlannerPage() {
                               )
                             );
                           }}
-                          className="w-16 px-2 py-1 border border-rule-strong bg-paper font-mono text-xs text-right font-semibold text-ink"
+                          className="w-14 px-2 py-1 border border-rule-strong bg-paper font-mono text-xs text-right font-semibold text-ink"
                         />
                       </td>
                       <td className="py-3 px-2 font-mono text-right text-ink">
@@ -529,13 +810,21 @@ export function PlannerPage() {
                 />
               </div>
               <div className="border-t border-rule pt-4">
-                <p className="font-mono text-2xl font-semibold tabular-nums text-safe">
-                  {alloc.pctLowerVsEqual.toFixed(1)}% lower
-                </p>
-                <p className="text-xs text-ink-muted mt-1 leading-relaxed">
-                  weighted shortfall than an equal split. Greedy assignment by highest
-                  weight is mathematically optimal for this fractional knapsack problem.
-                </p>
+                {alloc.wsEqual > 0.01 ? (
+                  <>
+                    <p className="font-mono text-2xl font-semibold tabular-nums text-safe">
+                      {alloc.pctLowerVsEqual.toFixed(1)}% lower
+                    </p>
+                    <p className="text-xs text-ink-muted mt-1 leading-relaxed">
+                      weighted shortfall than an equal split. Greedy assignment by highest
+                      weight is mathematically optimal for this fractional knapsack problem.
+                    </p>
+                  </>
+                ) : (
+                  <p className="font-mono text-sm font-semibold text-safe">
+                    Zero shortfall — all zone demand is covered.
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -671,13 +960,20 @@ export function PlannerPage() {
               </div>
             </div>
 
-            <div className="pt-5 border-t border-rule">
+            <div className="pt-5 border-t border-rule space-y-2.5">
               <button
                 type="button"
                 onClick={handleDownloadCsv}
                 className="w-full px-4 py-2.5 bg-ink text-paper text-sm font-medium hover:bg-signal transition-colors"
               >
                 Download CSV (300 days)
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTable((t) => !t)}
+                className="w-full px-4 py-2 border border-rule-strong bg-paper text-xs font-mono uppercase tracking-wider text-ink hover:border-ink transition-colors"
+              >
+                {showTable ? "Hide data table" : "Inspect day-by-day table"}
               </button>
             </div>
           </aside>
@@ -735,23 +1031,97 @@ export function PlannerPage() {
               />
             </div>
 
-            <div className="border-t border-rule-strong pt-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <p className="font-mono text-xs uppercase tracking-wider text-ink-soft">
-                  Population conservation audit (S + E + I + R = N)
+            {/* Live mathematical verification strip */}
+            <div className="border-t border-rule-strong pt-5 grid grid-cols-1 sm:grid-cols-2 gap-6">
+              <div className="flex items-start justify-between gap-3">
+                <div>
+                  <p className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">
+                    Population drift (3,000 steps)
+                  </p>
+                  <p className="font-mono text-sm text-ink mt-1">
+                    Max:{" "}
+                    <strong className={sim.maxDrift < 1e-9 ? "text-safe" : "text-signal"}>
+                      {sim.maxDrift.toExponential(2)}
+                    </strong>{" "}
+                    (&lt; 1.00e-9)
+                  </p>
+                </div>
+                <span className={`font-mono text-[11px] font-semibold uppercase px-2 py-0.5 border ${sim.maxDrift < 1e-9 ? "border-safe text-safe bg-safe-soft" : "border-signal text-signal bg-signal-soft"}`}>
+                  {sim.maxDrift < 1e-9 ? "Pass" : "Check"}
+                </span>
+              </div>
+
+              <div className="sm:border-l sm:border-rule sm:pl-6">
+                <p className="font-mono text-[11px] uppercase tracking-wider text-ink-soft">
+                  Final-size equation check
                 </p>
                 <p className="font-mono text-sm text-ink mt-1">
-                  Max drift across 3,000 steps:{" "}
-                  <strong className={sim.maxDrift < 1e-9 ? "text-safe" : "text-signal"}>
-                    {sim.maxDrift.toExponential(2)}
-                  </strong>{" "}
-                  (target &lt; 1.00e-9)
+                  z = 1 &minus; e<sup>&minus;R₀z</sup>:{" "}
+                  <strong className="text-safe">{(theoreticalZ * 100).toFixed(1)}%</strong>{" "}
+                  vs model {(baseline.attackRate * 100).toFixed(1)}%
                 </p>
               </div>
-              <span className={`font-mono text-xs font-semibold uppercase tracking-wider px-2.5 py-1 border ${sim.maxDrift < 1e-9 ? "border-safe text-safe bg-safe-soft" : "border-signal text-signal bg-signal-soft"}`}>
-                {sim.maxDrift < 1e-9 ? "Pass" : "Check"}
-              </span>
             </div>
+
+            {/* Toggleable Compartment Data Table */}
+            {showTable && (
+              <div className="border-t border-rule-strong pt-6">
+                <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
+                  <h4 className="font-serif text-xl font-semibold text-ink">
+                    Compartment readout
+                  </h4>
+                  <div className="flex gap-2 font-mono text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => setTableFilter("ten")}
+                      className={`px-3 py-1 border ${tableFilter === "ten" ? "bg-ink text-paper border-ink" : "border-rule-strong text-ink"}`}
+                    >
+                      Every 10 days
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setTableFilter("overload")}
+                      className={`px-3 py-1 border ${tableFilter === "overload" ? "bg-ink text-paper border-ink" : "border-rule-strong text-ink"}`}
+                    >
+                      Overload window
+                    </button>
+                  </div>
+                </div>
+                <div className="overflow-x-auto max-h-80 overflow-y-auto border border-rule">
+                  <table className="w-full text-xs font-mono tabular-nums border-collapse">
+                    <thead className="sticky top-0 bg-paper-warm border-b border-rule-strong">
+                      <tr>
+                        <th className="py-2 px-2.5 text-left text-ink-soft">Day</th>
+                        <th className="py-2 px-2.5 text-right text-ink-soft">S</th>
+                        <th className="py-2 px-2.5 text-right text-ink-soft">E</th>
+                        <th className="py-2 px-2.5 text-right text-ink-soft">I</th>
+                        <th className="py-2 px-2.5 text-right text-ink-soft">R</th>
+                        <th className="py-2 px-2.5 text-right text-ink">Beds</th>
+                        <th className="py-2 px-2.5 text-right text-signal">Over</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-rule">
+                      {tableRows.map((d) => {
+                        const over = Math.max(0, sim.H[d] - params.beds);
+                        return (
+                          <tr key={d} className={over > 0 ? "bg-signal-soft/40" : ""}>
+                            <td className="py-1.5 px-2.5 font-semibold text-ink">{d}</td>
+                            <td className="py-1.5 px-2.5 text-right text-ink-muted">{Math.round(sim.S[d]).toLocaleString()}</td>
+                            <td className="py-1.5 px-2.5 text-right text-ink-muted">{Math.round(sim.E[d]).toLocaleString()}</td>
+                            <td className="py-1.5 px-2.5 text-right text-ink">{Math.round(sim.I[d]).toLocaleString()}</td>
+                            <td className="py-1.5 px-2.5 text-right text-ink-muted">{Math.round(sim.R[d]).toLocaleString()}</td>
+                            <td className="py-1.5 px-2.5 text-right font-semibold text-ink">{sim.H[d].toFixed(1)}</td>
+                            <td className={`py-1.5 px-2.5 text-right ${over > 0 ? "font-semibold text-signal" : "text-ink-soft"}`}>
+                              {over > 0 ? `+${over.toFixed(1)}` : "—"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

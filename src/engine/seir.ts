@@ -305,6 +305,17 @@ export function allocateBeds(
   };
 }
 
+export function finalSizeFromR0(r0: number): number {
+  if (r0 <= 1) return 0;
+  let z = 0.5;
+  for (let i = 0; i < 200; i++) {
+    const next = 1 - Math.exp(-r0 * z);
+    if (Math.abs(next - z) < 1e-10) return next;
+    z = next;
+  }
+  return z;
+}
+
 export function runToCsv(params: SimParams, sim: SimResult): string {
   const header = [
     "day",
