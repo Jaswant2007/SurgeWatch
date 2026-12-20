@@ -1,8 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/",
-      "destination": "/outbreak_prototype.html"
+      "source": "/((?!assets/|favicon\\.svg|og-image\\.png|screenshots/|outbreak_prototype\\.html).*)",
+      "destination": "/index.html"
     }
   ]
 }
