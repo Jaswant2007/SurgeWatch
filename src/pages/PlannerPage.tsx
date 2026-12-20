@@ -3,12 +3,17 @@ import { useSearchParams } from "react-router-dom";
 import { BedsChart, type OverlayCurve } from "../components/charts/BedsChart";
 import { InfectionChart } from "../components/charts/InfectionChart";
 import { ShortfallBarChart } from "../components/charts/ShortfallBarChart";
+import { AllocationOverTimePanel } from "../components/planner/AllocationOverTimePanel";
+import { BedTypesSurgePanel } from "../components/planner/BedTypesSurgePanel";
+import { FitDataPanel } from "../components/planner/FitDataPanel";
+import { InterventionFinderPanel } from "../components/planner/InterventionFinderPanel";
+import { UncertaintyPanel } from "../components/planner/UncertaintyPanel";
+import { computeAllocationOverTime } from "../engine/analysis";
 import {
   allocateBeds,
   DEFAULT_PARAMS,
   DEFAULT_ZONES,
   finalSizeFromR0,
-  runToCsv,
   SCENARIO_PRESETS,
   simulateEuler,
   type SimParams,
@@ -96,6 +101,17 @@ export function PlannerPage() {
   const [adminUsePeak, setAdminUsePeak] = useState(true);
   const [showTable, setShowTable] = useState(false);
   const [tableFilter, setTableFilter] = useState<"ten" | "overload">("ten");
+  const [pinned, setPinned] = useState<
+    Array<{
+      label: string;
+      peakH: number;
+      peakHDay: number;
+      daysOver: number;
+      shortfall: number;
+      buildByDay: number | null;
+      attackPct: number;
+    }>
+  >([]);
 
   const { sim, baseline } = useSimulation(params);
 
@@ -203,7 +219,23 @@ export function PlannerPage() {
   };
 
   const handleDownloadCsv = () => {
-    const csv = runToCsv(params, sim);
+    const aot = computeAllocationOverTime(sim, params.beds, zones);
+    const zoneCols = zones.map((z) => `alloc_${z.shortName}`).join(",");
+    const header = `day,S,E,I,R,H,limit,${zoneCols}`;
+    const rows = aot.points.map((pt, idx) => {
+      const allocCols = pt.givenDynamic.map((g) => g.toFixed(2)).join(",");
+      return [
+        pt.day,
+        sim.S[idx].toFixed(2),
+        sim.E[idx].toFixed(2),
+        sim.I[idx].toFixed(2),
+        sim.R[idx].toFixed(2),
+        sim.H[idx].toFixed(2),
+        params.beds,
+        allocCols,
+      ].join(",");
+    });
+    const csv = [header, ...rows].join("\n");
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -211,6 +243,23 @@ export function PlannerPage() {
     a.download = `surgewatch_N${params.N}_beds${params.beds}_d${params.intDay}.csv`;
     a.click();
     URL.revokeObjectURL(url);
+  };
+
+  const handlePinScenario = () => {
+    const label =
+      params.intEff > 0
+        ? `d${params.intDay} (${params.intEff}% cut), B=${params.beds}`
+        : `No action, B=${params.beds}`;
+    const snap = {
+      label,
+      peakH: sim.peakH,
+      peakHDay: sim.peakHDay,
+      daysOver: sim.daysOver,
+      shortfall: sim.shortfall,
+      buildByDay: sim.buildByDay,
+      attackPct: sim.attackRate * 100,
+    };
+    setPinned((prev) => [snap, ...prev].slice(0, 2));
   };
 
   const isOver = sim.overStart !== null;
@@ -268,6 +317,13 @@ export function PlannerPage() {
           </h1>
         </div>
         <div className="no-print flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handlePinScenario}
+            className="px-3.5 py-2 border border-rule-strong bg-paper text-xs font-mono uppercase tracking-wider text-ink hover:border-ink transition-colors"
+          >
+            Pin to compare ({pinned.length}/2)
+          </button>
           <button
             type="button"
             onClick={handleCopyLink}
@@ -381,6 +437,21 @@ export function PlannerPage() {
                     </button>
                   );
                 })}
+                <button
+                  type="button"
+                  onClick={() =>
+                    applyPreset({
+                      beta: 0.34,
+                      hospPct: 5.5,
+                      beds: 280,
+                      intDay: 0,
+                      intEff: 0,
+                    })
+                  }
+                  className="px-3.5 py-2 text-xs font-mono border border-dashed border-signal text-signal bg-paper hover:bg-signal-soft transition-colors"
+                >
+                  Chennai May 2021 style (illustrative)
+                </button>
               </div>
             </div>
 
@@ -561,6 +632,12 @@ export function PlannerPage() {
               <span>Day 300</span>
             </div>
           </div>
+
+          <UncertaintyPanel params={params} />
+          <InterventionFinderPanel
+            params={params}
+            onApply={(day, cut) => setParams((p) => ({ ...p, intDay: day, intEff: cut }))}
+          />
         </div>
       )}
 
@@ -828,6 +905,19 @@ export function PlannerPage() {
               </div>
             </div>
           </div>
+
+          <AllocationOverTimePanel
+            sim={sim}
+            bedLimit={effectiveBeds}
+            zones={zones}
+            selectedDay={safeDay}
+            onSelectDay={(d) => {
+              setAdminUsePeak(false);
+              setScrubDay(d);
+            }}
+          />
+
+          <BedTypesSurgePanel params={params} />
         </div>
       )}
 
@@ -1122,9 +1212,58 @@ export function PlannerPage() {
                 </div>
               </div>
             )}
+
+            <FitDataPanel
+              params={params}
+              onUseBeta={(beta) => updateParam("beta", beta)}
+            />
           </div>
         </div>
       )}
+
+      {/* Side-by-side pinned scenario comparison (Phase 5) */}
+      {pinned.length > 0 && (
+        <section className="mt-12 border-t-2 border-ink pt-6 print-break-inside-avoid">
+          <div className="flex items-baseline justify-between gap-4 mb-4">
+            <h3 className="font-serif text-xl font-semibold text-ink">
+              Pinned scenario comparison
+            </h3>
+            <button
+              type="button"
+              onClick={() => setPinned([])}
+              className="no-print font-mono text-[11px] underline underline-offset-4 text-ink-soft hover:text-ink"
+            >
+              Clear pinned
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+            {pinned.map((s, idx) => (
+              <div key={idx} className="border border-rule-strong bg-paper-warm p-4 space-y-2">
+                <p className="font-mono text-xs font-semibold text-ink">{s.label}</p>
+                <div className="grid grid-cols-2 gap-2 text-xs font-mono text-ink-muted">
+                  <span>Peak beds: <strong className="text-ink">{Math.round(s.peakH)} (d{Math.round(s.peakHDay)})</strong></span>
+                  <span>Days over: <strong className={s.daysOver > 0 ? "text-signal" : "text-safe"}>{Math.round(s.daysOver)}</strong></span>
+                  <span>Shortfall: <strong className="text-ink">{Math.round(s.shortfall)}</strong></span>
+                  <span>Build by: <strong className="text-ink">{s.buildByDay !== null ? `d${Math.round(s.buildByDay)}` : "None"}</strong></span>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Collapsible Assumptions & Limits panel (Phase 8) */}
+      <details className="mt-12 border-t border-rule pt-5 text-sm text-ink-muted">
+        <summary className="cursor-pointer font-mono text-xs uppercase tracking-[0.12em] text-ink font-semibold">
+          Assumptions and honest limits
+        </summary>
+        <ul className="mt-3 space-y-1.5 list-disc pl-5 text-xs sm:text-sm leading-relaxed">
+          <li>Equal (homogeneous) mixing across the whole population — no age groups, households, or deaths modelled.</li>
+          <li>Constant disease parameters outside the single step intervention on transmission rate &beta;.</li>
+          <li>Zone shares, priority weights, Monte Carlo ranges, and surge costs per bed are illustrative placeholders and can be edited live.</li>
+          <li>Does not constrain nursing staff, ventilators, or liquid-oxygen supply chains.</li>
+        </ul>
+      </details>
     </div>
   );
 }

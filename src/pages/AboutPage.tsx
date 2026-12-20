@@ -13,8 +13,8 @@ const ROADMAP = [
   },
   {
     phase: "Phase 3 · Scale",
-    title: "Age structure & live hospital feeds",
-    body: "Stratify severity by age group, add stochastic uncertainty bands, and connect to multi-hospital bed, oxygen, and staffing feeds.",
+    title: "Age groups & live bed registry feeds",
+    body: "Stratify severity by age group, add stochastic uncertainty bands, and connect to multi-hospital live bed registry feeds such as Tamil Nadu's 104 helpline centre.",
   },
 ];
 

@@ -117,7 +117,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
         )}
       </header>
 
-      <main id="main-content" className="flex-1">
+      <main id="main-content" className="flex-1 w-full min-w-0">
         {children}
       </main>
 
