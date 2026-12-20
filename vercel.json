@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    {
+      "source": "/",
+      "destination": "/outbreak_prototype.html"
+    }
+  ]
+}
