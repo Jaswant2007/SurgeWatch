@@ -154,7 +154,7 @@ Zone settings used (illustrative and editable):
 | Presentation (PPT) | 10 slides about the problem, model, results and prototype. |
 
 
-## 10. How to use the website
+## 9. How to use the website
 
 1. Open https://surgewatch.vercel.app/
 2. Pick a scenario button, or move the sliders (population, spread rate, bed limit and so on).
@@ -164,7 +164,7 @@ Zone settings used (illustrative and editable):
 6. Press **Reset Defaults** to go back to the starting values.
 
 
-## 12. Future work
+## 10. Future work
 
 - Share beds across zones for every day, not only the peak day.
 - Fit the spread rate to real daily case data.
@@ -172,7 +172,7 @@ Zone settings used (illustrative and editable):
 - Connect to a live bed registry (for example a state bed-booking centre).
 - Add a cost-aware plan for opening extra beds.
 
-## 13. References
+## 11. References
 
 - Kermack and McKendrick (1927), Proceedings of the Royal Society A, 115.
 - Hethcote (2000), "The Mathematics of Infectious Diseases", SIAM Review 42(4).
