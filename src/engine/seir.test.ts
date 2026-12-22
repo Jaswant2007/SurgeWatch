@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { allocateBeds, DEFAULT_PARAMS, DEFAULT_ZONES, simulateEuler } from "./seir.ts";
+import {
+  allocateBeds,
+  DEFAULT_PARAMS,
+  DEFAULT_ZONES,
+  findBestLockdownStart,
+  simulateEuler,
+  simulateLockdownWindow,
+} from "./seir.ts";
 
 const base = simulateEuler(DEFAULT_PARAMS, false);
 
@@ -29,5 +36,20 @@ assert.equal(Math.round(alloc.wsGreedy), 111, `Greedy shortfall mismatch: ${allo
 assert.equal(Math.round(alloc.wsEqual), 186, `Equal shortfall mismatch: ${alloc.wsEqual}`);
 assert.equal(Math.round(alloc.wsProportional), 252, `Proportional shortfall mismatch: ${alloc.wsProportional}`);
 assert.ok(Math.abs(alloc.pctLowerVsEqual - 40.6) < 0.2, `Pct lower mismatch: ${alloc.pctLowerVsEqual}`);
+
+// Lockdown Finder checks
+const noLd = simulateLockdownWindow(DEFAULT_PARAMS, null, 30, 0);
+const guessZero = simulateLockdownWindow(DEFAULT_PARAMS, 80, 30, 0);
+const bestZero = findBestLockdownStart(DEFAULT_PARAMS, 30, 0);
+assert.equal(noLd.peakI, guessZero.peakI, "Strength 0 guess must equal no-lockdown");
+assert.equal(noLd.peakI, bestZero.bestRun.peakI, "Strength 0 best must equal no-lockdown");
+
+const guess60 = simulateLockdownWindow(DEFAULT_PARAMS, 80, 30, 60);
+const best60 = findBestLockdownStart(DEFAULT_PARAMS, 30, 60);
+assert.ok(best60.bestRun.peakI <= guess60.peakI, "Best peak must not exceed guess peak");
+assert.ok(best60.bestRun.maxDrift < 1e-9, `Lockdown conservation drift too high: ${best60.bestRun.maxDrift}`);
+console.log(
+  `Lockdown 30d/60%: bestStart=d${best60.bestStartDay} (peakI=${Math.round(best60.bestRun.peakI)}), guess d80 (peakI=${Math.round(guess60.peakI)}), noLockdown (peakI=${Math.round(noLd.peakI)}), drift=${best60.bestRun.maxDrift.toExponential(2)}`
+);
 
 console.log("ALL SURGEWATCH ENGINE UNIT TESTS PASSED");

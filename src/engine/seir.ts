@@ -345,3 +345,97 @@ export function runToCsv(params: SimParams, sim: SimResult): string {
 
   return [header, ...rows].join("\n");
 }
+
+export interface LockdownRun {
+  t: number[];
+  I: number[];
+  peakI: number;
+  peakIDay: number;
+  maxDrift: number;
+}
+
+/**
+ * Forward Euler SEIR (dt = 0.1 day, 300 days) with a temporary lockdown window
+ * [startDay, startDay + durationDays) where beta = beta * (1 - strengthPct / 100).
+ */
+export function simulateLockdownWindow(
+  params: SimParams,
+  startDay: number | null,
+  durationDays: number,
+  strengthPct: number
+): LockdownRun {
+  const dt = 0.1;
+  const days = 300;
+  const steps = Math.round(days / dt);
+
+  const N = Math.max(1000, params.N);
+  const sigma = 1.0 / Math.max(0.5, params.incubation);
+  const gamma = 1.0 / Math.max(0.5, params.infectious);
+  const eff = Math.min(100, Math.max(0, strengthPct)) / 100.0;
+  const endDay = startDay !== null ? startDay + durationDays : null;
+
+  let S = N - params.E0 - params.I0;
+  let E = params.E0;
+  let I = params.I0;
+  let R = 0.0;
+
+  const tDaily: number[] = [];
+  const iDaily: number[] = [];
+  let peakI = I;
+  let peakIDay = 0;
+  let maxDrift = 0;
+
+  for (let k = 0; k <= steps; k++) {
+    const t = k * dt;
+    if (k % 10 === 0) {
+      tDaily.push(Math.round(t));
+      iDaily.push(I);
+    }
+    if (I > peakI) {
+      peakI = I;
+      peakIDay = t;
+    }
+    const drift = Math.abs(S + E + I + R - N);
+    if (drift > maxDrift) maxDrift = drift;
+    if (k === steps) break;
+
+    const inLockdown =
+      startDay !== null && endDay !== null && t >= startDay && t < endDay;
+    const b = inLockdown ? params.beta * (1.0 - eff) : params.beta;
+
+    const infRate = (b * S * I) / N;
+    const progRate = sigma * E;
+    const recRate = gamma * I;
+
+    S += -infRate * dt;
+    E += (infRate - progRate) * dt;
+    I += (progRate - recRate) * dt;
+    R += recRate * dt;
+  }
+
+  return { t: tDaily, I: iDaily, peakI, peakIDay, maxDrift };
+}
+
+/**
+ * Searches every integer start day from 0 to (300 - durationDays) for the
+ * lowest peak of I; ties go to the earliest start day.
+ */
+export function findBestLockdownStart(
+  params: SimParams,
+  durationDays: number,
+  strengthPct: number
+): { bestStartDay: number; bestRun: LockdownRun } {
+  const maxStart = Math.max(0, 300 - Math.round(durationDays));
+  let bestStartDay = 0;
+  let bestRun = simulateLockdownWindow(params, 0, durationDays, strengthPct);
+
+  for (let d = 1; d <= maxStart; d++) {
+    const run = simulateLockdownWindow(params, d, durationDays, strengthPct);
+    if (run.peakI < bestRun.peakI) {
+      bestRun = run;
+      bestStartDay = d;
+    }
+  }
+
+  return { bestStartDay, bestRun };
+}

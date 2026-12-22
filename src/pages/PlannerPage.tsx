@@ -7,6 +7,7 @@ import { AllocationOverTimePanel } from "../components/planner/AllocationOverTim
 import { BedTypesSurgePanel } from "../components/planner/BedTypesSurgePanel";
 import { FitDataPanel } from "../components/planner/FitDataPanel";
 import { InterventionFinderPanel } from "../components/planner/InterventionFinderPanel";
+import { LockdownFinderPanel } from "../components/planner/LockdownFinderPanel";
 import { UncertaintyPanel } from "../components/planner/UncertaintyPanel";
 import { computeAllocationOverTime } from "../engine/analysis";
 import {
@@ -638,6 +639,7 @@ export function PlannerPage() {
             params={params}
             onApply={(day, cut) => setParams((p) => ({ ...p, intDay: day, intEff: cut }))}
           />
+          <LockdownFinderPanel params={params} />
         </div>
       )}
 
