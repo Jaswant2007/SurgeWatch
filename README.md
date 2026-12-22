@@ -183,14 +183,6 @@ of the file and run it again.
 6. Press **Reset Defaults** to go back to the starting values.
 
 
-## 11. Limits (what this project does not do)
-
-- The numbers (zone shares, priority weights, parameter ranges) are **illustrative**.
-  They are not taken from real patient data.
-- We assume everyone mixes equally, with no age groups and no deaths.
-- Spread rate and settings stay constant unless an intervention is added.
-- The zone split is calculated for one day (the peak day). A daily split over time is future work.
-
 ## 12. Future work
 
 - Share beds across zones for every day, not only the peak day.
