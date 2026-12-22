@@ -1,5 +1,5 @@
 # SurgeWatch: Disease Spread and Hospital Bed Planner
-**MATHMODE`2026
+MATHMODE`2026
 **Problem Statement P8: Disease Spread and Healthcare Resource Allocation**
 
 Live website: https://surgewatch.vercel.app/
