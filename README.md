@@ -154,25 +154,6 @@ Zone settings used (illustrative and editable):
 | Presentation (PPT) | 10 slides about the problem, model, results and prototype. |
 
 
-## 9. How to run the Python code
-
-1. Install Python from python.org (tick "Add Python to PATH").
-2. Install the libraries:
-   ```
-   python -m pip install numpy scipy matplotlib
-   ```
-3. Open a terminal in the folder where `surgewatch_sim.py` is saved and run:
-   ```
-   python surgewatch_sim.py
-   ```
-4. Read the results in the terminal. A chart is saved as `surgewatch_results.png`.
-
-Tip: you can also run it in Google Colab without installing anything.
-
-To try your own what-if, change `beta` (spread rate) or `B` (total beds) at the top
-of the file and run it again.
-
-
 ## 10. How to use the website
 
 1. Open https://surgewatch.vercel.app/
