@@ -1,182 +1,231 @@
-# SurgeWatch: Disease Spread and Hospital Bed Planner
-MATHMODE`2026
-**Problem Statement P8: Disease Spread and Healthcare Resource Allocation**
+﻿# SurgeWatch
 
-Live website: https://surgewatch.vercel.app/
+**Outbreak forecasting and hospital capacity planning for Problem P8**
 
-## 1. What is this project?
+[![Live Website](https://img.shields.io/badge/live-surgewatch.vercel.app-0f766e)](https://surgewatch.vercel.app/)
+[![React](https://img.shields.io/badge/React-19-149eca)](https://react.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178c6)](https://www.typescriptlang.org/)
+[![Vite](https://img.shields.io/badge/Vite-6-646cff)](https://vite.dev/)
 
-When a disease spreads in a city, many people fall sick at the same time.
-Hospitals fill up fast, and then patients cannot get a bed.
+> SurgeWatch forecasts disease spread, identifies when hospital demand will exceed capacity, calculates the latest safe surge-build date, and finds a priority-based way to allocate limited beds across hospital zones.
 
-SurgeWatch is a small tool that helps a health officer answer three simple questions:
+**Live application:** https://surgewatch.vercel.app/
 
-1. How many hospital beds will we need at the worst time?
-2. On which day will the beds run out, and for how many days?
-3. How should we share the limited beds between hospital zones (ICU, high-dependency, isolation and general)?
+## Why it matters
 
-It also tells the officer the last day to start opening extra beds.
+Hospitals do not always fail because there are no beds anywhere. They fail when the beds of the required type run out: ICU, high-dependency, isolation, or general beds may not be interchangeable.
 
-## 2. Real-life examples of this problem
+SurgeWatch helps decision makers answer:
 
-- **Lombardy, Italy (2020):** Before the outbreak the region had about 720 ICU beds.
-  130 COVID ICU beds were set up in 48 hours and 482 by 7 March, but the demand
-  still grew faster. (Source: Grasselli et al., JAMA 2020)
-- **Chennai, India (5 May 2021):** Only 347 of 5,264 oxygen beds were free,
-  while 3,687 of 9,636 ordinary beds were empty. Beds existed, but not the right type.
-  (Source: The Quint, 5 May 2021)
-- **Wuhan, China (2020):** A 1,000-bed hospital was built in about 10 days.
-  Even the fastest build takes days, so you must know early when beds will run out.
+- How many beds will be needed, and on what day will demand peak?
+- When should extra surge capacity start being opened?
+- How many days will the hospital operate above its bed limit?
+- How should limited beds be shared across care zones?
+- How does intervention timing change the outcome?
 
-**What we learn:** forecast early, match the bed type to the need, and know the date to act.
+## Live features
 
+- **Three role-based views**
+  - District Officer: warning date, timeline, intervention presets, charts, and Monte Carlo uncertainty
+  - Hospital Admin: editable ICU, high-dependency, isolation, and general-bed priorities
+  - Analyst: all model sliders, daily tables, population-drift audit, and CSV export
+- **SEIR + hospital bed simulation** for 300 days using Forward Euler with `dt = 0.1`
+- **Intervention scenarios** for a 33% transmission cut starting on day 40, 80, or 100
+- **Optimal priority allocation** using a fractional-knapsack greedy algorithm
+- **Dynamic and peak-day bed allocation** across four hospital zones
+- **Intervention heatmap** for transmission-cut and start-day combinations
+- **Intervention and lockdown strategy finders**
+- **Monte Carlo uncertainty analysis**
+- **Least-squares beta fitting from uploaded case data**
+- **Shareable URL state**, copy-link action, print-friendly layout, and CSV export
+- **Built-in Suwa assistant** for plain-English explanations and live “what if” calculations
+- **Offline single-file prototype** at `/outbreak_prototype.html`
 
-## 3. Example of how our project is used (a test city)
+## Default baseline
 
-Imagine a town of **100,000 people** with **328 hospital beds**.
-Ten people are contagious and twenty are exposed at the start.
+The live application starts with the following illustrative parameters:
 
-Our tool shows:
+| Parameter | Default |
+|---|---:|
+| Population, `N` | 100,000 |
+| Exposed at start, `E0` | 20 |
+| Infectious at start, `I0` | 10 |
+| Transmission rate, `beta` | 0.30/day |
+| Incubation period | 5.2 days |
+| Infectious period | 7.0 days |
+| Initial reproduction number, `R0` | 2.10 |
+| Hospital admission share | 4.0% |
+| Mean bed stay | 8 days |
+| Available beds | 328 |
+| Surge build lead time | 10 days |
 
-- The outbreak is worst on **day 110**, with **9,716** people contagious at the same time.
-- The town needs **439 beds** on the worst day, but has only **328**.
-- Beds are over the limit from **day 95 to day 128** (33 days). The town is **111 beds short**.
-- If extra beds take 10 days to build, the officer must **start by day 85**.
-- If the town cuts spread by 33% (masks, distancing or lockdown):
-  - starting on **day 40**: only 128 beds are needed (safe)
-  - starting on **day 80**: only 227 beds are needed (safe)
-  - starting on **day 100**: 398 beds are needed, over the limit for 20 days (too late)
-- With 328 beds, the priority split of beds between zones leaves a smaller
-  shortage than an equal split (111 compared with 186).
+Without intervention, the baseline is approximately:
 
-This is a test example with illustrative numbers. It is not real patient data.
+| Result | Value |
+|---|---:|
+| Peak infectious people | 9,716 on day 110 |
+| Peak occupied beds | 439 on day 111 |
+| First overload day | Day 95 |
+| Final overload day | Day 128 |
+| Days over the 328-bed limit | 33 |
+| Peak bed shortfall | 111 |
+| Latest recommended build-start day | Day 85 |
+| Attack rate by day 300 | 82.3% |
 
+These are illustrative competition/model numbers, not real patient or hospital predictions.
 
-## 4. How it works (simple words)
+## Model
 
-We imagine everyone in the city is in one of four groups:
+SurgeWatch uses an SEIR model plus a hospital occupancy compartment:
 
-| Group | Meaning |
-|---|---|
-| S (Susceptible) | Not infected yet |
-| E (Exposed) | Infected, but not contagious yet (about 5.2 days) |
-| I (Infectious) | Contagious (about 7 days) |
-| R (Recovered) | Recovered and immune |
-
-Out of every 100 people who become contagious, 4 need a hospital bed.
-They stay about 8 days, then the bed is free again.
-
-The number **R0 = beta / gamma = 0.30 / (1/7) = 2.1** tells us how fast it grows.
-If R0 is above 1, the outbreak grows. Here, one sick person infects about 2 others.
-
-
-## 5. The maths used
-
-**Disease model (SEIR with hospital beds):**
-
-```
+```text
 dS/dt = -beta * S * I / N
 dE/dt =  beta * S * I / N - sigma * E
 dI/dt =  sigma * E - gamma * I
 dR/dt =  gamma * I
-dH/dt =  0.04 * sigma * E - H / 8
+dH/dt =  hospPct * sigma * E - H / los
+
+sigma = 1 / incubation
+gamma = 1 / infectious
+R0 = beta / gamma
 ```
 
-**Parameters:** N = 100,000, beta = 0.30, sigma = 1/5.2, gamma = 1/7,
-starting values E0 = 20 and I0 = 10.
+The browser model is simulated with Forward Euler at `dt = 0.1` day for 300 days.
 
-**Solving method:** Forward Euler, step dt = 0.1 day, for 300 days:
+## Bed allocation
 
-```
-y(k+1) = y(k) + dt * f(y(k))
-```
+The planner minimises weighted unmet bed demand:
 
-**Bed sharing (optimisation):**
-
-```
-minimise   sum of  w_r * max(D_r - x_r, 0)
-subject to sum of  x_r <= B   and   0 <= x_r <= D_r
+```text
+minimise  sum(weight[r] * max(demand[r] - allocated[r], 0))
+subject to  sum(allocated[r]) <= availableBeds
+             and 0 <= allocated[r] <= demand[r]
 ```
 
-- D = beds a zone needs, x = beds we give, w = how urgent the zone is, B = total beds (328)
-- Rule: fill the highest-weight zone first. This is the best answer for this problem
-  (it works like a fractional knapsack).
+The default clinical priorities are:
 
----
-
-## 6. Results
-
-| Result | Value |
-|---|---|
-| R0 | 2.10 |
-| Peak contagious people | 9,716 (day 110) |
-| Peak beds needed | 439 (day 111) |
-| Bed limit | 328 |
-| Days over the limit | 33 (day 95 to day 128) |
-| Shortage at the worst day | 111 beds |
-| People infected by day 300 | 82.3% |
-| Never infected | 17,737 |
-| Start extra beds by | day 85 (10-day build) |
-| Weighted shortfall: priority / equal / proportional split | 111 / 186 / 252 |
-| Priority split compared with equal split | 40.6% lower shortfall |
-
-Zone settings used (illustrative and editable):
-
-| Zone | Share of demand | Priority weight |
-|---|---|---|
+| Zone | Share of peak demand | Priority weight |
+|---|---:|---:|
 | ICU | 22% | 4 |
 | High-dependency | 22% | 3 |
 | Isolation | 18% | 2 |
 | General | 38% | 1 |
 
+Because beds can be allocated continuously, filling the highest-weight zone first is optimal for this weighted-shortfall objective.
 
-## 7. How we checked that the maths is right
+## Validation
 
-1. **Population stays the same:** S + E + I + R stays at 100,000
-   (error about 2 x 10^-10 persons).
-2. **Matches theory:** the final-size equation `z = 1 - exp(-R0 * z)` gives 82.2%
-   infected, and our simulation gives 82.3%.
-3. **Matches a better solver:** SciPy RK45 gives a peak of 9,695 and our Euler
-   method gives 9,716 (0.22% apart).
-4. **Step size test:** peak contagious people for dt = 1, 0.5, 0.1 and 0.05 are
-   9,914, 9,803, 9,716 and 9,705. A smaller step gives a more accurate answer.
-5. **Uncertainty test (200 random runs, illustrative ranges):** peak beds range
-   from 323 to 687 (10th to 90th percentile). 88% of runs go over 328 beds.
+The `/method` page and browser engine expose the following checks:
 
+- Population conservation: `S + E + I + R` is checked against the initial population
+- Final-size equation: the analytical result is compared with the simulation
+- RK4 reference: the primary Euler result is compared with a higher-accuracy solver
+- Step-size convergence: `dt = 1, 0.5, 0.1, 0.05`
+- Worked first Euler step and greedy allocation calculation
 
-## 8. What is in this project
+## Screenshots
 
-| Part | What it does |
+The repository includes five product screenshots:
+
+| Controls | Scenarios | Warning | Allocation | Export |
+|---|---|---|---|---|
+| [Controls](public/screenshots/step-01-controls.png) | [Scenarios](public/screenshots/step-02-scenarios.png) | [Warning](public/screenshots/step-03-banner.png) | [Allocation](public/screenshots/step-04-allocation.png) | [Export](public/screenshots/step-05-export.png) |
+
+## Run the website locally
+
+Requirements: Node.js and npm.
+
+```bash
+npm install
+npm run dev
+```
+
+Open the local URL printed by Vite, usually `http://localhost:5173`.
+
+### Build and test
+
+```bash
+npm test
+npm run build
+```
+
+The test command runs the SEIR engine tests. The build command runs TypeScript checking and creates the production bundle in `dist/`.
+
+## Run the Python analysis
+
+The standalone Python implementation is in `code.py`.
+
+```bash
+python -m pip install numpy scipy matplotlib
+python code.py
+```
+
+This script prints baseline results, intervention comparisons, bed allocation, and validation checks. It also creates `surgewatch_results.png`.
+
+The Python script and the React application implement the same baseline model and allocation rule. The browser app adds interactive scenario tools, role views, URL sharing, fitting, and uncertainty analysis.
+
+## Project structure
+
+```text
+.
+├── src/
+│   ├── App.tsx                 # Routes
+│   ├── components/             # Layout, charts, panels, and Suwa chat
+│   ├── engine/
+│   │   ├── seir.ts             # SEIR and bed-allocation engine
+│   │   ├── analysis.ts         # Fitting and advanced analysis
+│   │   ├── seir.worker.ts      # Browser worker for simulation
+│   │   └── urlState.ts         # Shareable scenario URL encoding
+│   ├── hooks/                  # Simulation and UI hooks
+│   └── pages/                  # Home, Why, Planner, Demo, Method, About
+├── public/
+│   ├── outbreak_prototype.html # Standalone offline prototype
+│   └── screenshots/            # Product workflow images
+├── code.py                     # Standalone Python analysis
+├── surgewatch_results.png      # Python-generated chart
+├── Problem_P8_Disease_Spread_and_Beds.pptx
+├── PPT_Slides/                 # Presentation source/assets
+└── package.json
+```
+
+## Routes
+
+| Route | Purpose |
 |---|---|
-| Website (https://surgewatch.vercel.app/) | Interactive planner that works offline. Has scenario buttons (baseline, act on day 40, 80 or 100, higher severity), sliders for the disease and hospital settings, key numbers, an infection chart, a beds-vs-limit chart, and the zone allocation table with the priority, equal and proportional comparison. It also has reset and dark mode. |
-| `surgewatch_sim.py` | Python simulation. Runs the model, the bed sharing, the checks and the uncertainty test, and saves a chart. |
-| `surgewatch_results.png` | Chart produced by the Python code. |
-| Presentation (PPT) | 10 slides about the problem, model, results and prototype. |
+| `/` | Product overview and baseline headline figures |
+| `/why` | Real-world bed-surge examples |
+| `/planner` | Interactive role-based planning dashboard |
+| `/how-to-use` | Five-step website workflow |
+| `/demo` | Direct demo links, parameter glossary, and chart guide |
+| `/method` | Equations and live validation |
+| `/about` | Project context, team, stack, and roadmap |
 
+## Important limitations
 
-## 9. How to use the website
+- Parameters, clinical shares, and priority weights are illustrative.
+- The model assumes uniform mixing and a single-wave, homogeneous population.
+- It does not model births, deaths, age groups, vaccination, or waning immunity.
+- Intervention effectiveness is applied as an instantaneous beta reduction.
+- Zone allocation is a planning abstraction, not a patient-level triage recommendation.
+- The standalone prototype is not a clinical decision-support system.
 
-1. Open https://surgewatch.vercel.app/
-2. Pick a scenario button, or move the sliders (population, spread rate, bed limit and so on).
-3. Read the red or green warning at the top. It tells you the day to start opening extra beds.
-4. Check the charts to see when beds run out.
-5. Look at the zone table to see how the beds should be shared.
-6. Press **Reset Defaults** to go back to the starting values.
+## Roadmap
 
+- Fit transmission rate directly to uploaded daily case counts
+- Add time-varying and age-stratified severity
+- Add multi-hospital and live bed-registry support
+- Add cost-aware surge-opening plans
+- Expand uncertainty and stochastic analysis
 
-## 10. Future work
+## Team
 
-- Share beds across zones for every day, not only the peak day.
-- Fit the spread rate to real daily case data.
-- Add age groups and several hospitals.
-- Connect to a live bed registry (for example a state bed-booking centre).
-- Add a cost-aware plan for opening extra beds.
+Built by **Jaswant Y** for the MATHMODE 2026 / Problem P8 competition.
 
-## 11. References
+## References
 
-- Kermack and McKendrick (1927), Proceedings of the Royal Society A, 115.
-- Hethcote (2000), "The Mathematics of Infectious Diseases", SIAM Review 42(4).
-- Lauer et al. (2020), Annals of Internal Medicine 172(9).
-- Grasselli et al. (2020), JAMA 323(16).
-- The Quint (5 May 2021), Chennai hospital beds and oxygen report.
-- AP and NBC News (February 2020), Huoshenshan hospital in Wuhan.
+- Kermack, W. O. and McKendrick, A. G. (1927), *A Contribution to the Mathematical Theory of Epidemics*, Proceedings of the Royal Society A.
+- Hethcote, H. W. (2000), *The Mathematics of Infectious Diseases*, SIAM Review.
+- Lauer et al. (2020), incubation-period and epidemiological modelling literature.
+- Grasselli et al. (2020), *Baseline Characteristics and Outcomes of 1591 ICU Patients with COVID-19*, JAMA.
+- The Quint (5 May 2021), Chennai hospital-bed availability report.
+- AP / NBC News (2020), reporting on the Huoshenshan field hospital build.
