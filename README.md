@@ -151,7 +151,7 @@ The Python script and the React application implement the same baseline model an
 
 ## Team
 
-Built by **Jaswant Y** for the MATHMODE 2026 / Problem P8 competition.
+Built by **Jaswant Yuvarajan** for the MATHMODE 2026 / Problem P8 competition.
 
 ## References
 
