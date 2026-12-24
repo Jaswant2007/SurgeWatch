@@ -123,17 +123,6 @@ The `/method` page and browser engine expose the following checks:
 - Step-size convergence: `dt = 1, 0.5, 0.1, 0.05`
 - Worked first Euler step and greedy allocation calculation
 
-## Run the website locally
-
-Requirements: Node.js and npm.
-
-```bash
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite, usually `http://localhost:5173`.
-
 ### Build and test
 
 ```bash
