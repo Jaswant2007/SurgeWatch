@@ -123,13 +123,6 @@ The `/method` page and browser engine expose the following checks:
 - Step-size convergence: `dt = 1, 0.5, 0.1, 0.05`
 - Worked first Euler step and greedy allocation calculation
 
-### Build and test
-
-```bash
-npm test
-npm run build
-```
-
 The test command runs the SEIR engine tests. The build command runs TypeScript checking and creates the production bundle in `dist/`.
 
 ## Run the Python analysis
