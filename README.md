@@ -92,16 +92,6 @@ R0 = beta / gamma
 
 The browser model is simulated with Forward Euler at `dt = 0.1` day for 300 days.
 
-## Bed allocation
-
-The planner minimises weighted unmet bed demand:
-
-```text
-minimise  sum(weight[r] * max(demand[r] - allocated[r], 0))
-subject to  sum(allocated[r]) <= availableBeds
-             and 0 <= allocated[r] <= demand[r]
-```
-
 The default clinical priorities are:
 
 | Zone | Share of peak demand | Priority weight |
