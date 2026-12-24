@@ -120,30 +120,6 @@ This script prints baseline results, intervention comparisons, bed allocation, a
 
 The Python script and the React application implement the same baseline model and allocation rule. The browser app adds interactive scenario tools, role views, URL sharing, fitting, and uncertainty analysis.
 
-## Project structure
-
-```text
-.
-├── src/
-│   ├── App.tsx                 # Routes
-│   ├── components/             # Layout, charts, panels, and Suwa chat
-│   ├── engine/
-│   │   ├── seir.ts             # SEIR and bed-allocation engine
-│   │   ├── analysis.ts         # Fitting and advanced analysis
-│   │   ├── seir.worker.ts      # Browser worker for simulation
-│   │   └── urlState.ts         # Shareable scenario URL encoding
-│   ├── hooks/                  # Simulation and UI hooks
-│   └── pages/                  # Home, Why, Planner, Demo, Method, About
-├── public/
-│   ├── outbreak_prototype.html # Standalone offline prototype
-│   └── screenshots/            # Product workflow images
-├── code.py                     # Standalone Python analysis
-├── surgewatch_results.png      # Python-generated chart
-├── Problem_P8_Disease_Spread_and_Beds.pptx
-├── PPT_Slides/                 # Presentation source/assets
-└── package.json
-```
-
 ## Routes
 
 | Route | Purpose |
