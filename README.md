@@ -123,14 +123,6 @@ The `/method` page and browser engine expose the following checks:
 - Step-size convergence: `dt = 1, 0.5, 0.1, 0.05`
 - Worked first Euler step and greedy allocation calculation
 
-## Screenshots
-
-The repository includes five product screenshots:
-
-| Controls | Scenarios | Warning | Allocation | Export |
-|---|---|---|---|---|
-| [Controls](public/screenshots/step-01-controls.png) | [Scenarios](public/screenshots/step-02-scenarios.png) | [Warning](public/screenshots/step-03-banner.png) | [Allocation](public/screenshots/step-04-allocation.png) | [Export](public/screenshots/step-05-export.png) |
-
 ## Run the website locally
 
 Requirements: Node.js and npm.
