@@ -125,14 +125,6 @@ The `/method` page and browser engine expose the following checks:
 
 The test command runs the SEIR engine tests. The build command runs TypeScript checking and creates the production bundle in `dist/`.
 
-## Run the Python analysis
-
-The standalone Python implementation is in `code.py`.
-
-```bash
-python -m pip install numpy scipy matplotlib
-python code.py
-```
 
 This script prints baseline results, intervention comparisons, bed allocation, and validation checks. It also creates `surgewatch_results.png`.
 
